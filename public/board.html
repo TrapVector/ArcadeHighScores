@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>High score board</title>
+<!-- Written for old signage players too: ES5, no build step, no outside files.
+     Options, e.g. /board?bg=0b0f3d&rows=8
+       bg      background hex; leave out for transparent
+       text    game name colour (hex)      accent  score colour (hex)
+       rows    rows visible at once        speed   rows scrolled per second (0.6)
+       hold    seconds before scrolling (5) -->
+<style>
+@font-face{font-family:Poppins;font-weight:700;src:url(/fonts/poppins-latin-700-normal.woff2) format("woff2"),url(/fonts/poppins-latin-700-normal.woff) format("woff")}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:transparent}
+body{font-family:Poppins,sans-serif;font-weight:700;color:#fff;cursor:default}
+#view{position:absolute;top:0;right:0;bottom:0;left:0;overflow:hidden}
+#list{position:absolute;top:0;left:0;right:0;-webkit-transition:opacity .5s;transition:opacity .5s;will-change:transform}
+.row{position:relative;white-space:nowrap}
+.row:after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:currentColor;opacity:.18}
+.name,.score{position:absolute;top:0;bottom:0}
+.name{left:.5em;overflow:hidden;text-overflow:ellipsis}
+.score{right:.5em}
+.row,.name,.score{-webkit-transition:opacity .5s,background-color .25s,color .25s;transition:opacity .5s,background-color .25s,color .25s}
+.party .row{opacity:.12}
+.party .row.hit{opacity:1;z-index:2}
+.party .row:after{opacity:0}
+.badge{position:absolute;left:0;right:0;text-align:center;opacity:0;-webkit-transform:scale(.6);transform:scale(.6);-webkit-transition:all .35s cubic-bezier(.2,1.6,.4,1);transition:all .35s cubic-bezier(.2,1.6,.4,1)}
+.badge.on{opacity:1;-webkit-transform:none;transform:none}
+.old{position:absolute;top:0;right:.5em}
+.old.gone{opacity:0;-webkit-transform:translateY(2.2em) rotate(14deg);transform:translateY(2.2em) rotate(14deg);-webkit-transition:all .8s cubic-bezier(.5,0,.9,.6);transition:all .8s cubic-bezier(.5,0,.9,.6)}
+#empty{position:absolute;top:50%;left:0;right:0;text-align:center;margin-top:-.7em;font-size:6vmin;display:none}
+</style>
+</head>
+<body>
+<div id="view"><div id="list"></div><div id="empty">No high scores yet</div></div>
+<script>
+(function () {
+  var q = {};
+  location.search.replace(/[?&]([^=&]+)=([^&]*)/g, function (_, k, v) { q[k] = decodeURIComponent(v); });
+  function hex(v, d) { return /^[0-9a-f]{3}([0-9a-f]{3})?$/i.test(v || "") ? "#" + v : d; }
+  function num(v, d, lo, hi) { v = parseFloat(v); return v >= lo && v <= hi ? v : d; }
+  var ACCENT = hex(q.accent, "#ffe14d"), INK = "#0b0f3d";
+  var HOLD = num(q.hold, 5, 0, 120) * 1000, SPEED = num(q.speed, 0.6, 0.05, 5), POLL = 4000;
+  if (q.bg) document.body.style.background = hex(q.bg, "transparent");
+  document.body.style.color = hex(q.text, "#fff");
+
+  var view = document.getElementById("view"), list = document.getElementById("list"), empty = document.getElementById("empty");
+  var games = [], version = 0, live = false, queue = [], rows = {};
+  var W = 0, H = 0, rowH = 0, font = 0, contentH = 0;
+  var offset = 0, mode = "hold", since = 0, last = 0, started = Date.now();
+
+  function fmt(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+  function el(cls, text, parent) {
+    var e = document.createElement("div"); e.className = cls;
+    if (text != null) e.textContent = text;
+    parent.appendChild(e); return e;
+  }
+  function move() { list.style.webkitTransform = list.style.transform = "translate3d(0," + (-offset) + "px,0)"; }
+  function setMode(m, t) { mode = m; since = t; }
+
+  function layout() {
+    W = view.clientWidth; H = view.clientHeight;
+    if (!W || !H) return;
+    var auto = Math.max(3, Math.min(14, Math.round(H / (W * 0.095))));
+    rowH = H / num(q.rows, auto, 1, 40);
+    font = Math.min(rowH * 0.56, W * 0.07);
+    list.innerHTML = ""; rows = {};
+    list.style.fontSize = font + "px"; list.style.lineHeight = rowH + "px";
+    for (var i = 0; i < games.length; i++) {
+      var g = games[i], r = el("row", null, list);
+      r.style.height = rowH + "px";
+      var n = el("name", g.name, r), s = el("score", fmt(g.score), r);
+      n.style.left = s.style.right = font / 2 + "px"; // px, so shrunken text stays in line
+      s.style.color = ACCENT;
+      rows[g.id] = { el: r, name: n, score: s, top: i * rowH };
+      fit(rows[g.id]);
+    }
+    contentH = games.length * rowH;
+    empty.style.display = games.length ? "none" : "block";
+    if (offset > contentH) offset = 0;
+    move();
+  }
+  // Long names shrink to 62% before they get cut off.
+  function fit(r) {
+    r.score.style.fontSize = "";
+    var maxScore = W * 0.55;
+    if (r.score.offsetWidth > maxScore) r.score.style.fontSize = font * maxScore / r.score.offsetWidth + "px";
+    var room = W - r.score.offsetWidth - font * 1.6;
+    r.name.style.fontSize = ""; r.name.style.maxWidth = "none";
+    if (r.name.offsetWidth > room) r.name.style.fontSize = font * Math.max(0.62, room / r.name.offsetWidth) + "px";
+    r.name.style.maxWidth = room + "px";
+  }
+
+  function frame(t) {
+    var dt = Math.min(100, t - last); last = t;
+    if (queue.length && mode !== "party" && mode !== "reset") party(queue.shift(), t);
+    else if (mode === "hold" && t - since > HOLD && contentH > H + 1) {
+      if (Date.now() - started > 432e5 && navigator.onLine !== false) return location.reload(); // twice a day, pick up new versions
+      setMode("scroll", t);
+    } else if (mode === "scroll") {
+      offset += SPEED * rowH * dt / 1000;
+      if (offset >= contentH) { list.style.opacity = 0; offset = 0; setMode("reset", t); }
+      move();
+    } else if (mode === "reset" && t - since > 400) { list.style.opacity = 1; setMode("hold", t); }
+    requestAnimationFrame(frame);
+  }
+
+  function tween(ms, step, done) {
+    var t0 = null;
+    requestAnimationFrame(function run(t) {
+      if (t0 === null) t0 = t;
+      var p = Math.min(1, (t - t0) / ms);
+      step(p); if (p < 1) requestAnimationFrame(run); else if (done) done();
+    });
+  }
+  function ease(p) { return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2; }
+
+  // Glide to the row, show the old score, knock it off, count up to the new one.
+  function party(id, t) {
+    var r = rows[id], g = null, i;
+    for (i = 0; i < games.length; i++) if (games[i].id === id) g = games[i];
+    if (!r || !g) return;
+    setMode("party", t);
+    var from = offset, to = contentH <= H + 1 ? 0 : r.top - (H - rowH) / 2;
+    var start = g.prev || 0, finish = g.score, scoreColour = r.score.style.color;
+    r.score.textContent = g.prev ? fmt(g.prev) : "";
+    r.el.className = "row hit"; list.className = "party";
+    tween(900, function (p) { offset = from + (to - from) * ease(p); move(); }, function () {
+      setTimeout(function () {
+        r.score.textContent = "";
+        if (g.prev) {
+          var old = el("old", fmt(g.prev), r.el);
+          old.style.color = scoreColour; old.offsetWidth; old.className = "old gone";
+          setTimeout(function () { if (old.parentNode) old.parentNode.removeChild(old); }, 900);
+        }
+        r.el.style.backgroundColor = ACCENT; r.name.style.color = r.score.style.color = INK;
+        r.score.textContent = fmt(finish); fit(r);
+        tween(1500, function (p) {
+          var k = 1 - Math.pow(1 - p, 3);
+          r.score.textContent = fmt(Math.round(start + (finish - start) * k));
+        }, function () {
+          var b = el("badge", "New high score!", r.el);
+          b.style.color = ACCENT;
+          b.style.top = (r.top - to >= rowH ? -rowH : rowH) + "px";
+          b.offsetWidth; b.className = "badge on";
+          setTimeout(function () {
+            list.className = ""; r.el.className = "row";
+            layout(); // also picks up anything that changed meanwhile
+            offset = Math.max(0, Math.min(to, contentH - 1)); move();
+            setMode("hold", last);
+          }, 6000);
+        });
+      }, g.prev ? 1100 : 200);
+    });
+  }
+
+  function apply(d) {
+    var before = {}, fresh = [], i;
+    for (i = 0; i < games.length; i++) before[games[i].id] = games[i].sid;
+    for (i = 0; i < d.games.length; i++) if (d.games[i].sid > (before[d.games[i].id] || 0)) fresh.push(d.games[i].id);
+    games = d.games;
+    // Celebrate only what arrives while the board is up; a pasted list just appears.
+    if (live && fresh.length <= 3) queue = queue.concat(fresh);
+    live = true; version = d.v;
+    if (mode !== "party") layout();
+    try { localStorage.setItem("board", JSON.stringify(d.games)); } catch (e) {}
+  }
+  function poll() {
+    var x = new XMLHttpRequest(), done = false;
+    function next() { if (!done) { done = true; setTimeout(poll, POLL); } }
+    x.open("GET", "/api/board?v=" + version); x.timeout = 10000;
+    x.onload = function () {
+      try { var d = JSON.parse(x.responseText); if (x.status === 200 && d.games) apply(d); } catch (e) {}
+      next();
+    };
+    x.onerror = x.ontimeout = x.onabort = next;
+    x.send();
+  }
+
+  try { games = JSON.parse(localStorage.getItem("board")) || []; } catch (e) {}
+  if (games.length) layout();
+  window.addEventListener("resize", function () { if (mode !== "party") layout(); });
+  if (document.fonts && document.fonts.load) document.fonts.load("700 20px Poppins").then(function () { if (mode !== "party") layout(); }, function () {});
+  requestAnimationFrame(function (t) { last = since = t; frame(t); });
+  poll();
+})();
+</script>
+</body>
+</html>

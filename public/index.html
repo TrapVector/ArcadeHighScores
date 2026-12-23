@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>High scores</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="icon" href="/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b0f3d">
+<style>
+@font-face{font-family:Poppins;font-weight:700;font-display:swap;src:url(/fonts/poppins-latin-700-normal.woff2) format("woff2")}
+:root{--bg:#0b0f3d;--panel:#171d66;--line:#2f38a0;--blue:#3d4dff;--ink:#fff;--soft:#b9c0ff;--hot:#ffe14d;--bad:#ff9d9d}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:700 18px/1.35 Poppins,system-ui,sans-serif;overflow:hidden;touch-action:manipulation}
+#app{height:100dvh;display:grid;grid-template-columns:minmax(0,1fr);padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+main{display:flex;flex-direction:column;min-height:0;padding:16px;max-width:720px;width:100%;margin:0 auto}
+#board{display:none;border:0;width:100%;height:100%}
+@media(min-width:900px) and (orientation:landscape){#app{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#board{display:block;border-left:2px solid var(--line)}}
+@media(min-width:700px) and (min-height:900px) and (orientation:portrait){#app{grid-template-rows:minmax(0,2fr) minmax(0,1fr)}#board{display:block;border-top:2px solid var(--line)}}
+button,input,textarea{font:inherit;color:inherit}
+button{border:0;border-radius:14px;background:var(--panel);min-height:52px;padding:10px 18px;cursor:pointer}
+button:active{filter:brightness(1.3)}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.quiet{background:none;color:var(--soft);font-size:16px;padding:10px 8px}
+.go{background:var(--hot);color:var(--bg);font-size:24px;min-height:72px;width:100%}
+.go:disabled{background:var(--panel);color:var(--soft);cursor:default}
+section{display:flex;flex-direction:column;flex:1;min-height:0}
+label{display:block;font-size:28px;margin-bottom:10px}
+.box{width:100%;background:#fff;color:var(--bg);border:0;border-radius:14px;padding:16px 18px;font-size:24px}
+.box::placeholder{color:#6a70a8}
+#games{list-style:none;margin:12px 0 0;padding:0;overflow-y:auto;flex:1;-webkit-overflow-scrolling:touch}
+#games button{display:flex;justify-content:space-between;align-items:center;gap:16px;width:100%;min-height:64px;margin-bottom:8px;text-align:left;font-size:20px}
+#games b{color:var(--hot);white-space:nowrap}
+#games .add{background:var(--blue)}
+#games p{color:var(--soft)}
+.top{display:flex;align-items:center;justify-content:space-between;margin:-6px 0 4px}
+h1{margin:0;font-size:32px;line-height:1.15;overflow-wrap:anywhere}
+#beat{margin:4px 0 10px;color:var(--soft);font-size:20px}#beat b{color:var(--hot)}
+#score{font-size:clamp(34px,7vmin,60px);text-align:right;padding:8px 18px}
+#hint{min-height:28px;margin:8px 0;color:var(--soft)}#hint.bad{color:var(--bad)}#hint.ok{color:var(--hot)}
+#pad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;flex:1;min-height:200px;max-height:400px;margin-bottom:10px}
+#pad button{font-size:30px;min-height:0;padding:0}
+#toast{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--hot);color:var(--bg);border-radius:14px;padding:8px 8px 8px 18px;margin-bottom:12px}
+#toast button{background:var(--bg);color:#fff;flex:none}
+#offline{background:var(--bad);color:var(--bg);border-radius:14px;padding:10px 18px;margin-bottom:12px}
+.msg{color:var(--bad);min-height:26px;margin:10px 0}
+.foot{display:flex;justify-content:center;gap:16px}
+#list-text,#export-text{flex:1;resize:none;font-size:18px;margin:10px 0}
+.note{color:var(--soft);margin:0 0 12px;font-size:16px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <main>
+    <div id="offline" role="status" hidden>No connection. Scores can't be saved right now.</div>
+    <div id="toast" role="status" hidden><span></span><button type="button">Undo</button></div>
+
+    <section id="s-lock" hidden>
+      <form id="lock-form">
+        <label for="passcode">Staff passcode</label>
+        <p class="note">You only need to do this once on this device.</p>
+        <input class="box" id="passcode" type="password" autocomplete="current-password" required>
+        <p class="msg" role="alert"></p>
+        <button class="go">Unlock</button>
+      </form>
+    </section>
+
+    <section id="s-find" hidden>
+      <label for="find">Which game?</label>
+      <input class="box" id="find" type="search" placeholder="Start typing the name" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="go" maxlength="60">
+      <ul id="games"></ul>
+      <div class="foot"><button class="quiet" id="open-list" type="button">Paste a whole list</button><button class="quiet" id="open-export" type="button">Export list</button></div>
+    </section>
+
+    <section id="s-score" hidden>
+      <div class="top"><button class="quiet" id="back" type="button">← Change game</button><button class="quiet" id="remove" type="button">Remove current score</button></div>
+      <h1 id="game"></h1>
+      <p id="beat"></p>
+      <input class="box" id="score" inputmode="none" autocomplete="off" aria-label="New score" placeholder="New score">
+      <p id="hint" role="status"></p>
+      <div id="pad"></div>
+      <button class="go" id="save" type="button">Save high score</button>
+    </section>
+
+    <section id="s-list" hidden>
+      <div class="top"><button class="quiet" id="list-back" type="button">← Back</button></div>
+      <label for="list-text">Paste a list</label>
+      <p class="note">One game per line, with the score at the end. A game already on the board only changes if the new score is higher.</p>
+      <textarea class="box" id="list-text" placeholder="Galaga, 120,660&#10;Frogger, 15,000"></textarea>
+      <p class="msg" role="alert"></p>
+      <button class="go" id="list-save" type="button">Add to the board</button>
+    </section>
+
+    <section id="s-export" hidden>
+      <div class="top"><button class="quiet" id="export-back" type="button">← Back</button></div>
+      <label for="export-text">Export list</label>
+      <p class="note">Every game and its current score. Keep a copy somewhere safe; it can go straight back in through “Paste a whole list”.</p>
+      <textarea class="box" id="export-text" readonly></textarea>
+      <p class="msg" role="status"></p>
+      <button class="go" id="export-copy" type="button">Copy</button>
+    </section>
+  </main>
+  <iframe id="board" title="Live board" data-src="/board?hold=3"></iframe>
+</div>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => Number(n).toLocaleString("en-GB");
+const key = (s) => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} } };
+const newId = () => [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+let passcode = store.get("passcode") || "", games = [], version = 0, loaded = false;
+let picked = null, digits = "", requestId = "", busy = false, removing = false, toastTimer;
+
+function show(id) {
+  for (const s of document.querySelectorAll("section")) s.hidden = s.id !== id;
+}
+async function call(path, body) {
+  let r;
+  try {
+    r = await fetch(path, body ? { method: "POST", headers: { "content-type": "application/json", "x-passcode": encodeURIComponent(passcode) }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) } : { signal: AbortSignal.timeout(10000) });
+  } catch { throw { error: "offline", message: "Not saved: no connection. Try again." }; }
+  const d = await r.json().catch(() => ({ error: "server", message: "Something went wrong. Try again." }));
+  if (!r.ok) {
+    if (d.error === "passcode" && path !== "/api/check") { store.set("passcode", null); show("s-lock"); }
+    throw d;
+  }
+  return d;
+}
+
+async function refresh() {
+  try {
+    const d = await call("/api/board?v=" + version);
+    $("offline").hidden = true;
+    if (!d.games) return;
+    games = d.games; version = d.v; loaded = true;
+    drawGames();
+    if (picked && !busy) { // someone else may have just beaten it
+      const now = games.find((g) => key(g.name) === key(picked.name));
+      if (now?.sid !== picked.sid) { picked = now || { name: picked.name }; drawScore(); }
+    }
+  } catch { $("offline").hidden = false; }
+}
+
+/* find a game */
+function matches(text) {
+  const k = key(text);
+  if (!k) return games;
+  const rank = (g) => key(g.name).startsWith(k) ? 0 : g.name.split(/\s+/).some((w) => key(w).startsWith(k)) ? 1 : key(g.name).includes(k) ? 2 : 3;
+  return games.map((g) => [rank(g), g]).filter(([r]) => r < 3).sort((a, b) => a[0] - b[0]).map(([, g]) => g);
+}
+function drawGames() {
+  const text = $("find").value.replace(/\s+/g, " ").trim(), found = matches(text), items = [];
+  for (const g of found) {
+    const b = document.createElement("button"), n = document.createElement("span"), s = document.createElement("b");
+    n.textContent = g.name; s.textContent = fmt(g.score); b.append(n, s); b.onclick = () => pick(g); items.push(b);
+  }
+  if (loaded && key(text) && !games.some((g) => key(g.name) === key(text))) {
+    const b = document.createElement("button");
+    b.className = "add"; b.textContent = `Add “${text}” as a new game`; b.onclick = () => pick({ name: text }); items.push(b);
+  }
+  if (!items.length) {
+    const p = document.createElement("p");
+    p.textContent = loaded ? "No games yet. Type a name to add the first one, or paste a whole list." : "Loading games…"; items.push(p);
+  }
+  $("games").replaceChildren(...items.map((x) => { const li = document.createElement("li"); li.append(x); return li; }));
+}
+$("find").oninput = drawGames;
+$("find").onkeydown = (e) => { if (e.key === "Enter") $("games").querySelector("button")?.click(); };
+
+/* enter a score */
+function pick(g) {
+  picked = g; digits = ""; requestId = newId(); hideToast();
+  show("s-score"); drawScore(); $("score").focus({ preventScroll: true });
+}
+function drawScore(error) {
+  removing = false; $("remove").textContent = "Remove current score"; $("remove").hidden = !picked.sid;
+  $("game").textContent = picked.name;
+  const beat = $("beat"); beat.textContent = "";
+  if (picked.sid) { const b = document.createElement("b"); b.textContent = fmt(picked.score); beat.append("Score to beat: ", b); }
+  else beat.textContent = "New game, no score yet";
+  $("score").value = digits ? fmt(digits) : "";
+  const n = Number(digits), hint = $("hint"), higher = n > (picked.score || 0);
+  hint.className = "";
+  if (error) { hint.className = "bad"; hint.textContent = error; }
+  else if (!digits) hint.textContent = "";
+  else if (!higher) { hint.className = "bad"; hint.textContent = `Needs to be higher than ${fmt(picked.score || 0)}`; }
+  else if (picked.score && n >= picked.score * 10) hint.textContent = "That's over 10 times the current score. Check it's right.";
+  else if (picked.score) { hint.className = "ok"; hint.textContent = `Beats it by ${fmt(n - picked.score)}`; }
+  else hint.textContent = "";
+  $("save").disabled = busy || !higher;
+  $("save").textContent = busy ? "Saving…" : "Save high score";
+}
+function press(k) {
+  if (busy) return;
+  if (k === "del") digits = digits.slice(0, -1);
+  else if (digits.length + k.length <= 15) digits = (digits + k).replace(/^0+/, "");
+  requestId = newId(); drawScore();
+}
+for (const [k, text, label] of [..."123456789"].map((d) => [d, d]).concat([["000", "000"], ["0", "0"], ["del", "⌫", "Delete last digit"]])) {
+  const b = document.createElement("button");
+  b.type = "button"; b.textContent = text; if (label) b.ariaLabel = label; b.onclick = () => press(k); $("pad").append(b);
+}
+$("score").addEventListener("beforeinput", (e) => e.preventDefault());
+$("score").addEventListener("paste", (e) => { e.preventDefault(); digits = ""; press((e.clipboardData.getData("text").match(/\d/g) || []).join("").slice(0, 15)); });
+$("score").onkeydown = (e) => {
+  if (e.metaKey || e.ctrlKey) return;
+  if (/^\d$/.test(e.key)) press(e.key);
+  else if (e.key === "Backspace") press("del");
+  else if (e.key === "Enter" && !$("save").disabled) $("save").click();
+};
+$("save").onclick = async () => {
+  if (busy) return;
+  busy = true; drawScore();
+  try {
+    const old = picked.score, { game } = await call("/api/score", { name: picked.name, score: Number(digits), requestId });
+    busy = false; home();
+    toast(old ? `${game.name}: ${fmt(game.score)}, beating ${fmt(old)}` : `${game.name}: ${fmt(game.score)}`, () => undo(game));
+    refresh();
+  } catch (e) {
+    busy = false;
+    if (e.game) picked = e.game;
+    if (picked) drawScore(e.message);
+  }
+};
+$("back").onclick = () => home();
+$("remove").onclick = async () => {
+  if (busy) return;
+  if (!removing) { removing = true; $("remove").textContent = `Tap again to remove ${fmt(picked.score)}`; return; }
+  const g = picked; await undo(g);
+};
+function home() { picked = null; digits = ""; $("find").value = ""; drawGames(); $("games").scrollTop = 0; show("s-find"); }
+async function undo(g) {
+  try { await call("/api/undo", { gameId: g.id, scoreId: g.sid }); home(); toast(`Removed ${fmt(g.score)} from ${g.name}`); refresh(); }
+  catch (e) { if (picked) drawScore(e.message); else toast(e.error === "offline" ? "Not undone: no connection. Try again." : e.message, e.error === "offline" ? () => undo(g) : null); refresh(); }
+}
+function toast(text, onUndo) {
+  $("toast").firstElementChild.textContent = text; $("toast").lastElementChild.hidden = !onUndo; $("toast").lastElementChild.onclick = onUndo;
+  $("toast").hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, 30000);
+}
+function hideToast() { $("toast").hidden = true; }
+
+/* paste a list */
+$("open-list").onclick = () => { hideToast(); $("s-list").querySelector(".msg").textContent = ""; show("s-list"); };
+$("list-back").onclick = () => home();
+$("list-save").onclick = async () => {
+  const msg = $("s-list").querySelector(".msg"), rows = [];
+  msg.textContent = "";
+  for (const line of $("list-text").value.split("\n").map((l) => l.trim()).filter(Boolean)) {
+    // Commas inside a score only count in proper groups of three, so "1942, 143800" stays name 1942.
+    const m = line.match(/^(.*?)[\s,:;–—-]+(\d{1,3}(?:,\d{3})+|\d+)$/);
+    if (!m || !key(m[1])) { msg.textContent = `Couldn't read this line: ${line}`; return; }
+    rows.push({ name: m[1].trim(), score: Number(m[2].replace(/,/g, "")) });
+  }
+  if (!rows.length || busy) return;
+  busy = true;
+  try {
+    const d = await call("/api/import", { rows });
+    $("list-text").value = ""; home();
+    toast(`Added ${d.saved}${d.skipped ? `, skipped ${d.skipped} that weren't higher` : ""}`); refresh();
+  } catch (e) { msg.textContent = e.message; }
+  busy = false;
+};
+
+/* export */
+$("open-export").onclick = async () => {
+  hideToast(); show("s-export");
+  const msg = $("s-export").querySelector(".msg"), box = $("export-text"), copy = $("export-copy");
+  msg.textContent = ""; box.value = ""; copy.disabled = true; copy.textContent = "Copy";
+  try { // always a fresh read, never what the screen happened to have
+    const d = await call("/api/board");
+    box.value = d.games.map((g) => `${g.name} - ${fmt(g.score)}`).join("\n");
+    copy.disabled = !d.games.length;
+    if (!d.games.length) msg.textContent = "No games to export yet.";
+  } catch { msg.textContent = "Couldn't load the scores. Check the connection and try again."; }
+};
+$("export-back").onclick = () => home();
+$("export-copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("export-text").value); $("export-copy").textContent = "Copied"; }
+  catch { $("export-text").focus(); $("export-text").select(); $("s-export").querySelector(".msg").textContent = "Select the text and copy it by hand."; }
+};
+
+/* unlock */
+$("lock-form").onsubmit = async (e) => {
+  e.preventDefault(); passcode = $("passcode").value;
+  const msg = $("lock-form").querySelector(".msg"); msg.textContent = "";
+  try { await call("/api/check", {}); store.set("passcode", passcode); $("passcode").value = ""; home(); }
+  catch (err) { msg.textContent = err.error === "offline" ? "No connection. Try again." : err.message; }
+};
+
+if (getComputedStyle($("board")).display !== "none") $("board").src = $("board").dataset.src;
+addEventListener("resize", () => { if (!$("board").src && getComputedStyle($("board")).display !== "none") $("board").src = $("board").dataset.src; });
+drawGames(); show(passcode ? "s-find" : "s-lock");
+refresh(); setInterval(() => { if (!document.hidden) refresh(); }, 15000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+navigator.serviceWorker?.register("/sw.js").catch(() => {});
+</script>
+</body>
+</html>

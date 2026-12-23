@@ -1,0 +1,25 @@
+{
+  "name": "arcadehighscores",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "High score entry app and signage board",
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "node --test",
+    "deploy": "wrangler deploy"
+  },
+  "cloudflare": {
+    "bindings": {
+      "DB": {
+        "description": "Stores the games and scores."
+      },
+      "STAFF_PASSCODE": {
+        "description": "Staff type this once per device to be allowed to save scores. Use at least 8 characters."
+      }
+    }
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}
