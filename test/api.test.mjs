@@ -32,3 +32,19 @@ test("two devices saving at once: only a higher score follows", async () => {
   assert.equal(rs.filter((r) => r.status === 200).length, 1);
   const g = rs[0].game; await post("/api/undo", { gameId: g.id, scoreId: g.sid });
 });
+test("renaming keeps the score and history, and can't collide", async () => {
+  const a = (await post("/api/score", { name: name + " A", score: 10 })).game, b = (await post("/api/score", { name: name + " B", score: 20 })).game;
+  await post("/api/score", { gameId: a.id, name: a.name, score: 15 });
+  assert.equal((await post("/api/rename", { gameId: a.id, name: "x" }, "wrong")).status, 401);
+  assert.equal((await post("/api/rename", { gameId: a.id, name: " " })).status, 400);
+  assert.equal((await post("/api/rename", { gameId: a.id, name: b.name.toLowerCase() })).status, 409);
+  const caps = await post("/api/rename", { gameId: a.id, name: a.name.toUpperCase() }); // same name, new capitals
+  assert.equal(caps.game.name, a.name.toUpperCase());
+  const r = await post("/api/rename", { gameId: a.id, name: name + " C" });
+  assert.deepEqual([r.game.id, r.game.score, r.game.prev], [a.id, 15, 10]);
+  const late = await post("/api/score", { gameId: a.id, name: a.name, score: 30 }); // a device still showing the old name
+  assert.deepEqual([late.game.id, late.game.name], [a.id, name + " C"]);
+  for (const sid of [late.game.sid, r.game.sid, a.sid]) await post("/api/undo", { gameId: a.id, scoreId: sid });
+  await post("/api/undo", { gameId: b.id, scoreId: b.sid });
+  assert.equal((await post("/api/rename", { gameId: a.id, name: name + " D" })).status, 409);
+});

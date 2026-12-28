@@ -50,7 +50,9 @@ const scoreStatements = (db, name, key, score, requestId) => [
 ];
 
 async function saveScore(db, body) {
-  const name = cleanName(body.name), key = nameKey(name), score = body.score;
+  // An existing game is found by id, so a rename on another device can't split it in two.
+  const known = Number.isInteger(body.gameId) ? await db.prepare("SELECT name FROM games WHERE id = ?").bind(body.gameId).first("name") : null;
+  const name = known ?? cleanName(body.name), key = nameKey(name), score = body.score;
   if (!key || name.length > 60) return fail(400, "bad_name", "Enter a game name of up to 60 characters.");
   if (!validScore(score)) return fail(400, "bad_score", "Enter the score as a whole number.");
   const requestId = typeof body.requestId === "string" ? body.requestId.slice(0, 64) : null;
@@ -62,6 +64,20 @@ async function saveScore(db, body) {
   const game = await currentFor(db, key);
   if (!out[1].meta.changes) return fail(409, "not_higher", `The score to beat is ${game.score.toLocaleString("en-GB")}.`, { game });
   return json({ game });
+}
+
+async function rename(db, body) {
+  const name = cleanName(body.name), key = nameKey(name), id = body.gameId;
+  if (!Number.isInteger(id)) return fail(400, "bad_request", "Pick a game first.");
+  if (!key || name.length > 60) return fail(400, "bad_name", "Enter a game name of up to 60 characters.");
+  const out = await db.batch([
+    db.prepare("UPDATE games SET name = ?1, name_key = ?2 WHERE id = ?3 AND NOT EXISTS (SELECT 1 FROM games WHERE name_key = ?2 AND id <> ?3)").bind(name, key, id),
+    db.prepare(BUMP),
+  ]);
+  const game = await currentFor(db, key);
+  if (out[0].meta.changes) return json({ game });
+  if (game) return fail(409, "name_taken", `${game.name} is already on the board.`);
+  return fail(409, "changed", "That game has been removed.");
 }
 
 async function undo(db, body) {
@@ -100,7 +116,7 @@ async function allowed(request, env) {
   return diff === 0;
 }
 
-const POSTS = { "/api/score": saveScore, "/api/undo": undo, "/api/import": importList, "/api/check": async () => json({ ok: true }) };
+const POSTS = { "/api/score": saveScore, "/api/undo": undo, "/api/rename": rename, "/api/import": importList, "/api/check": async () => json({ ok: true }) };
 
 export default {
   async fetch(request, env) {

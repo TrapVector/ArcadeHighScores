@@ -28,6 +28,8 @@ The board checks for changes every 4 seconds. If the list fits, it stays still.
 2. In the Worker: Settings → Variables and Secrets → add a **secret** called `STAFF_PASSCODE`, at least 8 characters. Scores can't be saved until it's set.
 3. Every push to `main` then deploys itself.
 
+To fix a game's name, tap the game, then **Edit name**. Its score and history stay with it.
+
 Scores live only in the Cloudflare database, never in this repository. For a backup, use **Export list** in the entry app; the text pastes straight back in through **Paste a whole list**.
 
 ## Work on it

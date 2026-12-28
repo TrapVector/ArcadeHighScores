@@ -40,6 +40,7 @@ label{display:block;font-size:28px;margin-bottom:10px}
 #games .add{background:var(--blue)}
 #games p{color:var(--soft)}
 .top{display:flex;align-items:center;justify-content:space-between;margin:-6px 0 4px}
+.title{display:flex;align-items:center;justify-content:space-between;gap:12px}.title button{flex:none}
 h1{margin:0;font-size:32px;line-height:1.15;overflow-wrap:anywhere}
 #beat{margin:4px 0 10px;color:var(--soft);font-size:20px}#beat b{color:var(--hot)}
 #score{font-size:clamp(34px,7vmin,60px);text-align:right;padding:8px 18px}
@@ -81,12 +82,23 @@ h1{margin:0;font-size:32px;line-height:1.15;overflow-wrap:anywhere}
 
     <section id="s-score" hidden>
       <div class="top"><button class="quiet" id="back" type="button">← Change game</button><button class="quiet" id="remove" type="button">Remove current score</button></div>
-      <h1 id="game"></h1>
+      <div class="title"><h1 id="game"></h1><button class="quiet" id="edit" type="button">Edit name</button></div>
       <p id="beat"></p>
       <input class="box" id="score" inputmode="none" autocomplete="off" aria-label="New score" placeholder="New score">
       <p id="hint" role="status"></p>
       <div id="pad"></div>
       <button class="go" id="save" type="button">Save high score</button>
+    </section>
+
+    <section id="s-name" hidden>
+      <div class="top"><button class="quiet" id="name-back" type="button">← Back</button></div>
+      <form id="name-form">
+        <label for="new-name">Edit name</label>
+        <p class="note">The score stays the same.</p>
+        <input class="box" id="new-name" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" maxlength="60" required>
+        <p class="msg" role="alert"></p>
+        <button class="go">Save name</button>
+      </form>
     </section>
 
     <section id="s-list" hidden>
@@ -143,8 +155,8 @@ async function refresh() {
     games = d.games; version = d.v; loaded = true;
     drawGames();
     if (picked && !busy) { // someone else may have just beaten it
-      const now = games.find((g) => key(g.name) === key(picked.name));
-      if (now?.sid !== picked.sid) { picked = now || { name: picked.name }; drawScore(); }
+      const now = games.find((g) => picked.id ? g.id === picked.id : key(g.name) === key(picked.name));
+      if (now?.sid !== picked.sid || (now && now.name !== picked.name)) { picked = now || { name: picked.name }; drawScore(); }
     }
   } catch { $("offline").hidden = false; }
 }
@@ -181,7 +193,7 @@ function pick(g) {
   show("s-score"); drawScore(); $("score").focus({ preventScroll: true });
 }
 function drawScore(error) {
-  removing = false; $("remove").textContent = "Remove current score"; $("remove").hidden = !picked.sid;
+  removing = false; $("remove").textContent = "Remove current score"; $("remove").hidden = $("edit").hidden = !picked.sid;
   $("game").textContent = picked.name;
   const beat = $("beat"); beat.textContent = "";
   if (picked.sid) { const b = document.createElement("b"); b.textContent = fmt(picked.score); beat.append("Score to beat: ", b); }
@@ -220,7 +232,7 @@ $("save").onclick = async () => {
   if (busy) return;
   busy = true; drawScore();
   try {
-    const old = picked.score, { game } = await call("/api/score", { name: picked.name, score: Number(digits), requestId });
+    const old = picked.score, { game } = await call("/api/score", { gameId: picked.id, name: picked.name, score: Number(digits), requestId });
     busy = false; home();
     toast(old ? `${game.name}: ${fmt(game.score)}, beating ${fmt(old)}` : `${game.name}: ${fmt(game.score)}`, () => undo(game));
     refresh();
@@ -246,6 +258,29 @@ function toast(text, onUndo) {
   $("toast").hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, 30000);
 }
 function hideToast() { $("toast").hidden = true; }
+
+/* edit a name */
+let editing = null;
+$("edit").onclick = () => {
+  editing = picked; picked = null;
+  $("name-form").querySelector(".msg").textContent = ""; $("new-name").value = editing.name;
+  show("s-name"); $("new-name").focus();
+};
+$("name-back").onclick = () => pick(games.find((g) => g.id === editing.id) || editing);
+$("name-form").onsubmit = async (e) => {
+  e.preventDefault();
+  if (busy) return;
+  const msg = $("name-form").querySelector(".msg"), old = editing.name, name = $("new-name").value.replace(/\s+/g, " ").trim();
+  msg.textContent = "";
+  if (name === old) return pick(editing);
+  busy = true;
+  try {
+    const { game } = await call("/api/rename", { gameId: editing.id, name });
+    games = games.map((g) => g.id === game.id ? game : g); // show it now; refresh() sorts it
+    home(); toast(`${old} is now ${game.name}`); refresh();
+  } catch (err) { msg.textContent = err.message; }
+  busy = false;
+};
 
 /* paste a list */
 $("open-list").onclick = () => { hideToast(); $("s-list").querySelector(".msg").textContent = ""; show("s-list"); };
